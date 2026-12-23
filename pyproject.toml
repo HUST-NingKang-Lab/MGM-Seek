@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mgm-seek"
+version = "0.1.0"
+description = "Exact cross-study retrieval of microbiome samples with MGM2 embeddings"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {file = "LICENSE"}
+dependencies = ["numpy>=1.24"]
+
+[project.optional-dependencies]
+encoder = ["microformer-mgm2[tables]>=2.1.1,<3"]
+test = ["pytest>=7"]
+
+[project.urls]
+Repository = "https://github.com/HUST-NingKang-Lab/MGM-Seek"
+Model = "https://huggingface.co/LudensZhang/MGM2"
+
+[project.scripts]
+mgm-seek = "mgm_seek.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
