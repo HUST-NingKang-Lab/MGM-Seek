@@ -1,97 +1,74 @@
-<p align="center"><strong>HUST · NING KANG LAB &nbsp;&nbsp; / &nbsp;&nbsp; MICROBIOME RETRIEVAL</strong></p>
-
-<h1 align="center">MGM-Seek</h1>
+<h1 align="center">MGM-Seek: Cross-study microbiome search</h1>
 
 <p align="center">
-  <strong>Search microbiome samples across studies.</strong><br>
-  Build an index once. Retrieve individual reference samples from an abundance profile.
+  <a href="#quick-start"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&amp;logoColor=white" alt="Python 3.10+" height="20"></a>
+  <a href="https://github.com/HUST-NingKang-Lab/MGM2"><img src="https://img.shields.io/badge/Foundation_model-MGM2-165789?logo=github&amp;logoColor=white" alt="MGM2 foundation model" height="20"></a>
+  <a href="https://huggingface.co/LudensZhang/MGM2"><img src="https://img.shields.io/badge/Hugging_Face-Models-FFD21E?style=flat&amp;logo=huggingface&amp;logoColor=FFD21E" alt="Hugging Face models" height="20"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-268878" alt="MIT license" height="20"></a>
 </p>
 
 <p align="center">
-  <a href="#quick-start">Quick start</a> &nbsp; · &nbsp;
-  <a href="#from-abundance-tables">Abundance tables</a> &nbsp; · &nbsp;
-  <a href="#cross-study-search">Cross-study search</a> &nbsp; · &nbsp;
-  <a href="docs/index-format.md">Index design</a> &nbsp; · &nbsp;
-  <a href="https://huggingface.co/LudensZhang/MGM2">Weights</a>
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#search-your-own-data">Your data</a> ·
+  <a href="docs/usage.md">Usage guide</a> ·
+  <a href="docs/index-format.md">Index design</a> ·
+  <a href="https://www.mgm2atlas.com/">MGM2 Atlas</a>
 </p>
 
-```text
-Reference profiles   ──  createdb  ──▶  local index
-                                            │
-Query profile        ──  search    ──────────┴──▶  ranked samples.tsv
-```
+**MGM-Seek** finds reference microbiomes for a query sample, even when the
+communities share few taxa. It uses the [MGM2 foundation model](https://github.com/HUST-NingKang-Lab/MGM2)
+to represent each community as a single vector. Build a database once, then
+search it with new samples to retrieve ranked sample IDs, similarity scores
+and study identifiers.
 
-MGM-Seek ranks the frozen, text-aligned community embeddings of the [MGM2 foundation model](https://github.com/HUST-NingKang-Lab/MGM2) by cosine similarity. Each hit is a sample ID that you can join to study metadata. Search needs neither a text prompt nor a host or disease label.
+<p align="center">
+  <img src="docs/assets/workflow.png" alt="MGM-Seek encodes an OTU profile with MGM2-XLarge, projects its community embedding and ranks reference samples by cosine similarity." width="900">
+</p>
 
 ## Quick start
 
-Python 3.10 or later. This example uses **synthetic three-coordinate vectors** to check the commands without downloading weights.
+Try the complete workflow with the included synthetic embeddings. This example
+requires Python 3.10 or later and runs on CPU without a model download.
+
+### 1. Install MGM-Seek
 
 ```bash
 git clone https://github.com/HUST-NingKang-Lab/MGM-Seek.git
 cd MGM-Seek
 python -m pip install .
+```
+
+### 2. Build a reference database
+
+```bash
 python examples/demo.py
-mgm-seek createdb reference.npz demo.mgmdb
-mgm-seek inspect demo.mgmdb
-mgm-seek search query.npz demo.mgmdb -k 2
+mgm-seek createdb reference.npz demo.mgmdb --metadata examples/studies.tsv
 ```
 
-```text
-query   target  rank  cosine      study
-X01     A01     1     1.00000000
-X01     B01     2     0.80000001
-```
-
-Already using `mgm2-embed`? Replace the demo files with your own NPZ exports from the same checkpoint. Pass multiple reference files before the database name to build an index from shards.
-
-## From abundance tables
-
-Install the encoder and download just the XLarge checkpoint and the 99% OTU feature bank. The model and its feature bank stay outside the database.
+### 3. Search across studies
 
 ```bash
-python -m pip install '.[encoder]' huggingface-hub
-hf download LudensZhang/MGM2 --revision v2.1.1 --local-dir ../MGM2-models \
-  --include 'models/xlarge/*' 'embeddings/otus_99_embeddings.h5'
-MODEL=../MGM2-models/models/xlarge
-BANK=../MGM2-models/embeddings/otus_99_embeddings.h5
+mgm-seek search query.npz demo.mgmdb -k 2 \
+  --metadata examples/studies.tsv --exclude-study
 ```
 
-Use a CSV with **OTUs in rows** and **samples in columns**. The first column contains identifiers from the bank. Use non-negative counts or relative abundances, not a distance matrix. For custom ASVs, prepare a matching [sequence embedding bank](https://github.com/HUST-NingKang-Lab/MGM2#encoding-your-own-sequences).
+| Query | Target | Rank | Cosine similarity | Study |
+| :--- | :--- | ---: | ---: | :--- |
+| X01 | A01 | 1 | 1.000 | Study-A |
+| X01 | B01 | 2 | 0.800 | Study-B |
 
-```bash
-mgm-seek createdb examples/references.csv reef.mgmdb --model "$MODEL" --embeddings "$BANK"
-mgm-seek search examples/queries.csv reef.mgmdb --model "$MODEL" --embeddings "$BANK" -k 3 -o hits.tsv
-```
+The search excludes samples from the query study before ranking. Add
+`-o hits.tsv` to save the results, then use `target` to look up each sample in your metadata.
 
-Cache the vectors with `mgm-seek encode table.csv samples.npz --model "$MODEL" --embeddings "$BANK"`. Add `--device cuda:0` to move **encoding** to a GPU. The exact database scan in this CLI uses CPU NumPy and memory-mapped blocks.
+## Search your own data
 
-## Cross-study search
+| Starting point | Workflow |
+| :--- | :--- |
+| OTU counts or relative abundances | [Encode a community table with MGM2](docs/usage.md#abundance-tables) |
+| Embeddings from `mgm2-embed` | [Index one or more NPZ files](docs/usage.md#precomputed-embeddings) |
+| Samples from multiple studies | [Filter by study or sample ID](docs/usage.md#cross-study-search) |
+| Large reference collections | [Use the compact index](docs/usage.md#compact-index) |
 
-Use a tab-separated file with the header `sample_id` and `study`. Each ID must have exactly one study assignment. You may use the same metadata file for both commands.
+## License
 
-```bash
-mgm-seek createdb ref1.npz ref2.npz gut.mgmdb --metadata studies.tsv
-mgm-seek search new.npz gut.mgmdb --metadata studies.tsv --exclude-study --exclude-self -k 10
-```
-
-Exclusions apply **before** top-k selection. A query with fewer than k eligible samples returns only the available hits. The paper's low-overlap experiments additionally filter by pairwise OTU Jaccard from the source tables. That mask is not inferred from embeddings.
-
-## Choose an index
-
-| Mode | XLarge width | What is compared | Input for searching a built index |
-|:---|---:|:---|:---|
-| `projection` | 4,096 | MGM-Seek, default | MGM2 NPZ with `qwen` |
-| `compact` | 513 | Same projection in a QR basis | Raw `cls` plus `--model` |
-| `cls` | 512 | Unprojected baseline | MGM2 NPZ with `cls` |
-
-CSV works in every mode with the encoder options. For a compact database, supply `--mode compact --model "$MODEL"` at build time and the same model at search time. See [index design and reproducibility](docs/index-format.md) for storage, tie handling and precision.
-
-## Development
-
-```bash
-python -m pip install -e '.[test]'
-python -m pytest -q
-```
-
-[MIT license](LICENSE) · [Report an issue](https://github.com/HUST-NingKang-Lab/MGM-Seek/issues)
+MGM-Seek is released under the [MIT license](LICENSE).
